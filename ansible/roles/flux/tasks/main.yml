@@ -159,15 +159,22 @@
   changed_when: false
 
 - name: Install Flux Operator once from the canonical HelmRelease values
-  kubernetes.core.helm:
-    kubeconfig: "{{ kubeconfig }}"
-    name: "{{ flux_operator_release_name }}"
-    chart_ref: "{{ flux_operator_chart_url }}"
-    chart_version: "{{ flux_operator_chart_version }}"
-    release_namespace: "{{ flux_operator_release_namespace }}"
-    release_values: "{{ flux_operator_values }}"
-    state: present
-    wait: true
+  ansible.builtin.command:
+    argv:
+      - helm
+      - install
+      - "{{ flux_operator_release_name }}"
+      - "{{ flux_operator_chart_url }}"
+      - --version
+      - "{{ flux_operator_chart_version }}"
+      - --namespace
+      - "{{ flux_operator_release_namespace }}"
+      - --values
+      - "-"
+      - --wait
+    stdin: "{{ flux_operator_values | to_nice_yaml }}"
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
   when: operator_status.rc != 0
 
 - name: Create or rotate the Git credential
