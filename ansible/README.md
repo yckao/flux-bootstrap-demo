@@ -13,7 +13,9 @@ CLUSTER_NAME=local .venv/bin/ansible-playbook bootstrap.yml
 
 For a local demo, set `FLUX_GITHUB_TOKEN` to a read-only repository token. The
 same role also accepts the three `FLUX_GITHUB_APP_*` variables. Token values are
-used only in the Kubernetes Secret and are protected by `no_log`.
+used only in the Kubernetes Secret and are protected by `no_log`. Match the
+credential to the selected FluxInstance: `local` uses `provider: generic` with a
+token, while `edge` demonstrates `provider: github` with a GitHub App.
 
 The checked-in manifests are the source of truth. The bootstrap role reads the
 operator chart, version, release identity, namespace, and values from
