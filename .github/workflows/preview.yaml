@@ -74,7 +74,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          chart=charts/node-problem-detector/2.4.1-r1
+          chart=charts/node-problem-detector/2.4.1-r2
 
           grep -Fq 'repository: oci://ghcr.io/deliveryhero/helm-charts' "$chart/Chart.yaml"
           grep -Fq '    version: 2.4.1' "$chart/Chart.yaml"
@@ -83,6 +83,9 @@ jobs:
           grep -Fq 'maxUnavailable: 1' "$chart/values.yaml"
           grep -Fq 'perNodeTimeoutSeconds: 120' "$chart/values.yaml"
           grep -Fq 'maxConsecutivePodFailures: 1' "$chart/values.yaml"
+          grep -Fq 'docker.io/alpine/k8s:1.35.1' "$chart/templates/_helpers.tpl"
+          grep -Fq 'log_monitors: []' "$chart/values.yaml"
+          grep -Fq -- '--config.system-stats-monitor=/config/system-stats-monitor.json' "$chart/values.yaml"
 
           grep -Fq 'kubectl label nodes --all "${GATE_KEY}=true" --overwrite' "$chart/templates/hook-pre-install.yaml"
           grep -Fq 'kubectl label node "${node}" "${GATE_KEY}-"' "$chart/templates/hook-post-install.yaml"
@@ -167,8 +170,12 @@ jobs:
 
       - name: Build Helm dependencies
         run: |
-          helm dependency build .flate/head/charts/node-problem-detector/2.4.1-r1
-          helm dependency build .flate/base/charts/node-problem-detector/2.4.1-r1
+          for chart in .flate/head/charts/node-problem-detector/*; do
+            helm dependency build "$chart"
+          done
+          for chart in .flate/base/charts/node-problem-detector/*; do
+            helm dependency build "$chart"
+          done
 
       - name: Validate Flux resources
         run: flate test all --path .flate/head --restrict-egress

@@ -12,7 +12,7 @@ pre-install command labels the complete Node set.
 ```sh
 export KUBECONFIG=/path/to/demo.kubeconfig
 export CLUSTER_NAME=local
-export FLUX_GITHUB_TOKEN="$(gh auth token)" # or set the GitHub App variables
+export FLUX_GITHUB_TOKEN="$(gh auth token)"
 
 cd ansible
 python3 -m venv .venv
@@ -20,8 +20,8 @@ python3 -m venv .venv
 .venv/bin/ansible-galaxy collection install -r collections.yml
 cd ..
 
-helm dependency build charts/node-problem-detector/2.4.1-r1
-helm lint charts/node-problem-detector/2.4.1-r1
+helm dependency build charts/node-problem-detector/2.4.1-r2
+helm lint charts/node-problem-detector/2.4.1-r2
 kustomize build --load-restrictor LoadRestrictionsNone \
   releases/management-26.08.0 >/dev/null
 ```
