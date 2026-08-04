@@ -16,7 +16,7 @@ spec:
     - notification-controller
   sync:
     kind: GitRepository
-    provider: github
+    provider: generic
     url: https://github.com/yckao/flux-bootstrap-demo
     ref: refs/heads/codex/test-gitops-flow
     path: ./clusters/local
