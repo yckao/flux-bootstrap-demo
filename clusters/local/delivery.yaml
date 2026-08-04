@@ -11,7 +11,7 @@ spec:
   secretRef:
     name: gh-app-auth
   filter:
-    includeBranch: ^main$
+    includeBranch: ^codex/test-gitops-flow$
   schedule:
     - cron: "0 10 * * 1-5"
       timeZone: Asia/Taipei
