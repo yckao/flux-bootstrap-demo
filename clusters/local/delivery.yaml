@@ -11,11 +11,11 @@ spec:
   secretRef:
     name: gh-app-auth
   filter:
-    includeBranch: ^codex/test-gitops-flow$
+    includeBranch: ^main$
   schedule:
     - cron: "0 10 * * 1-5"
       timeZone: Asia/Taipei
       window: 2h
   defaultValues:
     repoURL: https://github.com/yckao/flux-bootstrap-demo
-    releasePath: ./releases/management-26.08.3
+    releasePath: ./releases/management-26.08.0
