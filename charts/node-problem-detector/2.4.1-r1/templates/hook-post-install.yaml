@@ -1,0 +1,89 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "npd-wrapper.fullname" . }}-serial-enable
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "npd-wrapper.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install
+    helm.sh/hook-weight: "10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 1800
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: node-problem-detector-rollout
+    spec:
+      restartPolicy: Never
+      serviceAccountName: node-problem-detector-rollout
+      nodeSelector:
+        kubernetes.io/os: linux
+      containers:
+        - name: serial-enable
+          image: {{ include "npd-wrapper.runnerImage" . | quote }}
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-c"]
+          env:
+            - name: PER_NODE_TIMEOUT_SECONDS
+              value: {{ .Values.rollout.perNodeTimeoutSeconds | quote }}
+            - name: MAX_CONSECUTIVE_POD_FAILURES
+              value: {{ .Values.rollout.maxConsecutivePodFailures | quote }}
+            - name: POD_NAMESPACE
+              value: {{ .Release.Namespace | quote }}
+            - name: POD_SELECTOR
+              value: {{ printf "app.kubernetes.io/name=node-problem-detector,app.kubernetes.io/instance=%s" .Release.Name | quote }}
+          args:
+            - |
+              set -eu
+              GATE_KEY='{{ include "npd-wrapper.gateKey" . }}'
+
+              wait_for_pod() {
+                node="$1"
+                deadline=$(( $(date +%s) + PER_NODE_TIMEOUT_SECONDS ))
+                while [ "$(date +%s)" -lt "${deadline}" ]; do
+                  pods="$(kubectl get pods -n "${POD_NAMESPACE}" \
+                    -l "${POD_SELECTOR}" --field-selector "spec.nodeName=${node}" -o name)"
+                  for pod in ${pods}; do
+                    ready="$(kubectl get -n "${POD_NAMESPACE}" "${pod}" \
+                      -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || true)"
+                    if [ "${ready}" = "True" ]; then
+                      return 0
+                    fi
+                  done
+                  sleep 5
+                done
+                return 1
+              }
+
+              nodes="$(kubectl get nodes \
+                -l "${GATE_KEY}=true" \
+                -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | sort)"
+              consecutive_failures=0
+
+              for node in ${nodes}; do
+                echo "enabling node ${node}"
+                kubectl label node "${node}" "${GATE_KEY}-"
+
+                ready="$(kubectl get node "${node}" \
+                  -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}')"
+                if [ "${ready}" != "True" ]; then
+                  echo "node ${node} is not Ready; continuing without waiting"
+                  continue
+                fi
+
+                if wait_for_pod "${node}"; then
+                  echo "node-problem-detector is Ready on ${node}"
+                  consecutive_failures=0
+                  continue
+                fi
+
+                consecutive_failures=$((consecutive_failures + 1))
+                echo "node-problem-detector did not become Ready on ${node} (${consecutive_failures} consecutive failures)" >&2
+                if [ "${consecutive_failures}" -gt "${MAX_CONSECUTIVE_POD_FAILURES}" ]; then
+                  echo "stopping serial rollout after ${consecutive_failures} consecutive failures" >&2
+                  exit 1
+                fi
+              done

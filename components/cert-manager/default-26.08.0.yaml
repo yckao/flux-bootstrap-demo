@@ -1,0 +1,35 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: cert-manager
+  namespace: cert-manager
+  annotations:
+    demo.example.io/config: default-26.08.0
+spec:
+  interval: 30m
+  timeout: 10m
+  chart:
+    spec:
+      chart: cert-manager
+      version: v1.20.3
+      sourceRef:
+        kind: HelmRepository
+        name: jetstack
+        namespace: flux-system
+  install:
+    crds: CreateReplace
+    remediation:
+      retries: 1
+  upgrade:
+    crds: CreateReplace
+    remediation:
+      retries: 1
+  values:
+    crds:
+      enabled: true
+      keep: true
+    replicaCount: 1
+    webhook:
+      replicaCount: 1
+    cainjector:
+      replicaCount: 1

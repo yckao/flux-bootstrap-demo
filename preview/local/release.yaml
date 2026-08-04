@@ -1,0 +1,14 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: preview-local
+  namespace: flux-system
+spec:
+  interval: 1h
+  # CI replaces this from clusters/local/delivery.yaml before running flate.
+  path: ./releases/management-26.08.0
+  sourceRef:
+    kind: GitRepository
+    name: cluster-release
+  prune: true
+  wait: true

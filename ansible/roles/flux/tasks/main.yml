@@ -1,0 +1,276 @@
+---
+- name: Locate the checked-in Flux manifests
+  ansible.builtin.set_fact:
+    flux_operator_source_path: "{{ playbook_dir }}/../platform/flux/operator-source.yaml"
+    flux_operator_release_path: "{{ playbook_dir }}/../platform/flux/operator-release.yaml"
+    flux_release_delivery_path: "{{ playbook_dir }}/../platform/flux/release-delivery.yaml"
+    cluster_flux_instance_path: "{{ playbook_dir }}/../clusters/{{ cluster_name }}/flux-instance.yaml"
+    cluster_delivery_path: "{{ playbook_dir }}/../clusters/{{ cluster_name }}/delivery.yaml"
+
+- name: Check bootstrap inputs and manifest paths
+  ansible.builtin.assert:
+    that:
+      - cluster_name is match('^[a-z0-9-]+$')
+      - kubeconfig | length > 0
+      - query('ansible.builtin.fileglob', flux_operator_source_path) | length == 1
+      - query('ansible.builtin.fileglob', flux_operator_release_path) | length == 1
+      - query('ansible.builtin.fileglob', flux_release_delivery_path) | length == 1
+      - query('ansible.builtin.fileglob', cluster_flux_instance_path) | length == 1
+      - query('ansible.builtin.fileglob', cluster_delivery_path) | length == 1
+    fail_msg: >-
+      Set KUBECONFIG and choose a cluster that has flux-instance.yaml and
+      delivery.yaml. The platform Flux manifests must also be present.
+
+- name: Check protected GitHub App inputs
+  ansible.builtin.assert:
+    that:
+      - github_app_id | length > 0
+      - github_app_installation_id | length > 0
+      - github_app_private_key is search('BEGIN .*PRIVATE KEY')
+    fail_msg: Set the three FLUX_GITHUB_APP_* variables.
+  no_log: true
+
+- name: Read the canonical Flux manifests
+  ansible.builtin.include_vars:
+    file: "{{ item.path }}"
+    name: "{{ item.name }}"
+  loop:
+    - name: flux_operator_source
+      path: "{{ flux_operator_source_path }}"
+    - name: flux_operator_release
+      path: "{{ flux_operator_release_path }}"
+    - name: flux_release_delivery
+      path: "{{ flux_release_delivery_path }}"
+    - name: cluster_flux_instance
+      path: "{{ cluster_flux_instance_path }}"
+    - name: cluster_delivery
+      path: "{{ cluster_delivery_path }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Find the generated release objects
+  ansible.builtin.set_fact:
+    generated_release_sources: >-
+      {{ flux_release_delivery.spec.resources
+         | selectattr('kind', 'equalto', 'GitRepository') | list }}
+    generated_release_kustomizations: >-
+      {{ flux_release_delivery.spec.resources
+         | selectattr('kind', 'equalto', 'Kustomization') | list }}
+
+- name: Check the release delivery shape
+  ansible.builtin.assert:
+    that:
+      - flux_release_delivery.spec.inputsFrom | length == 1
+      - generated_release_sources | length == 1
+      - generated_release_kustomizations | length == 1
+    fail_msg: >-
+      release-delivery.yaml must consume one provider and create one
+      GitRepository and one Kustomization.
+
+- name: Derive bootstrap values from the canonical manifests
+  ansible.builtin.set_fact:
+    flux_namespace: "{{ cluster_flux_instance.metadata.namespace }}"
+    flux_instance_name: "{{ cluster_flux_instance.metadata.name }}"
+    flux_credential_name: "{{ cluster_flux_instance.spec.sync.pullSecret }}"
+    flux_operator_chart_url: "{{ flux_operator_source.spec.url }}"
+    flux_operator_chart_version: "{{ flux_operator_source.spec.ref.tag }}"
+    flux_operator_release_name: >-
+      {{ flux_operator_release.spec.releaseName
+         | default(flux_operator_release.metadata.name, true) }}
+    flux_operator_release_namespace: >-
+      {{ flux_operator_release.spec.targetNamespace
+         | default(flux_operator_release.metadata.namespace, true) }}
+    flux_operator_values: >-
+      {{ flux_operator_release.spec['values']
+         if 'values' in flux_operator_release.spec else {} }}
+    release_provider_name: "{{ cluster_delivery.metadata.name }}"
+    release_provider_namespace: "{{ cluster_delivery.metadata.namespace }}"
+    generated_release_source: "{{ generated_release_sources | first }}"
+    generated_release_kustomization: >-
+      {{ generated_release_kustomizations | first }}
+
+- name: Validate the canonical bootstrap contract
+  ansible.builtin.assert:
+    that:
+      - flux_operator_source.kind == 'OCIRepository'
+      - flux_operator_release.kind == 'HelmRelease'
+      - cluster_flux_instance.kind == 'FluxInstance'
+      - cluster_delivery.kind == 'ResourceSetInputProvider'
+      - flux_release_delivery.kind == 'ResourceSet'
+      - flux_operator_chart_url is match('^oci://')
+      - flux_operator_chart_version | length > 0
+      - flux_operator_values is mapping
+      - flux_operator_release.metadata.namespace == flux_namespace
+      - flux_operator_release_namespace == flux_namespace
+      - flux_operator_source.metadata.namespace == flux_namespace
+      - flux_operator_release.spec.chartRef.kind == flux_operator_source.kind
+      - flux_operator_release.spec.chartRef.name == flux_operator_source.metadata.name
+      - release_provider_namespace == flux_namespace
+      - flux_release_delivery.metadata.namespace == flux_namespace
+      - flux_release_delivery.spec.inputsFrom[0].kind == cluster_delivery.kind
+      - flux_release_delivery.spec.inputsFrom[0].name == release_provider_name
+      - cluster_delivery.spec.secretRef.name == flux_credential_name
+      - cluster_flux_instance.spec.sync.url == cluster_delivery.spec.url
+      - cluster_delivery.spec.url == cluster_delivery.spec.defaultValues.repoURL
+      - cluster_flux_instance.spec.sync.path == './clusters/' ~ cluster_name
+      - generated_release_source.metadata.namespace == flux_namespace
+      - generated_release_source.spec.secretRef.name == flux_credential_name
+      - generated_release_kustomization.metadata.namespace == flux_namespace
+      - generated_release_kustomization.spec.sourceRef.kind == generated_release_source.kind
+      - generated_release_kustomization.spec.sourceRef.name == generated_release_source.metadata.name
+    fail_msg: >-
+      The platform and selected cluster manifests disagree. Fix the checked-in
+      manifests instead of overriding their values in Ansible.
+
+- name: Verify Kubernetes API access
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    api_version: v1
+    kind: Namespace
+    name: kube-system
+
+- name: Create the Flux namespace
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig }}"
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: "{{ flux_namespace }}"
+
+- name: Check for the Flux Operator Helm release
+  ansible.builtin.command:
+    argv:
+      - helm
+      - status
+      - "{{ flux_operator_release_name }}"
+      - --namespace
+      - "{{ flux_operator_release_namespace }}"
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+  register: operator_status
+  failed_when: false
+  changed_when: false
+
+- name: Install Flux Operator once from the canonical HelmRelease values
+  kubernetes.core.helm:
+    kubeconfig: "{{ kubeconfig }}"
+    name: "{{ flux_operator_release_name }}"
+    chart_ref: "{{ flux_operator_chart_url }}"
+    chart_version: "{{ flux_operator_chart_version }}"
+    release_namespace: "{{ flux_operator_release_namespace }}"
+    release_values: "{{ flux_operator_values }}"
+    state: present
+    wait: true
+  when: operator_status.rc != 0
+
+- name: Create or rotate the GitHub App credential
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig }}"
+    state: present
+    apply: true
+    definition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: "{{ flux_credential_name }}"
+        namespace: "{{ flux_namespace }}"
+      type: Opaque
+      stringData:
+        githubAppID: "{{ github_app_id }}"
+        githubAppInstallationID: "{{ github_app_installation_id }}"
+        githubAppPrivateKey: "{{ github_app_private_key }}"
+  no_log: true
+
+- name: Check for an existing FluxInstance
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    api_version: "{{ cluster_flux_instance.apiVersion }}"
+    kind: "{{ cluster_flux_instance.kind }}"
+    namespace: "{{ flux_namespace }}"
+    name: "{{ flux_instance_name }}"
+  register: installed_flux_instance
+
+- name: Create the initial FluxInstance once
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig }}"
+    state: present
+    src: "{{ cluster_flux_instance_path }}"
+  when: installed_flux_instance.resources | length == 0
+
+- name: Wait for Flux to become ready
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    api_version: "{{ cluster_flux_instance.apiVersion }}"
+    kind: "{{ cluster_flux_instance.kind }}"
+    namespace: "{{ flux_namespace }}"
+    name: "{{ flux_instance_name }}"
+    wait: true
+    wait_condition:
+      type: Ready
+      status: "True"
+    wait_timeout: 900
+
+- name: Wait for the scheduled provider
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    api_version: "{{ cluster_delivery.apiVersion }}"
+    kind: "{{ cluster_delivery.kind }}"
+    namespace: "{{ release_provider_namespace }}"
+    name: "{{ release_provider_name }}"
+  register: release_provider
+  until: release_provider.resources | length == 1
+  retries: 60
+  delay: 5
+
+- name: Check whether the first release already exists
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    api_version: "{{ generated_release_kustomization.apiVersion }}"
+    kind: "{{ generated_release_kustomization.kind }}"
+    namespace: "{{ generated_release_kustomization.metadata.namespace }}"
+    name: "{{ generated_release_kustomization.metadata.name }}"
+  register: initial_release
+
+- name: Decide whether initial delivery has never run
+  ansible.builtin.set_fact:
+    first_delivery_required: >-
+      {{
+        initial_release.resources | length == 0
+        and not release_provider.resources[0].get('status', {}).get('lastExportedRevision')
+        and not release_provider.resources[0].get('status', {}).get('lastHandledForceAt')
+      }}
+
+- name: Create the one-time reconcile token
+  ansible.builtin.set_fact:
+    first_delivery_token: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ') }}"
+  when: first_delivery_required | bool
+
+- name: Force only the first delivery
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig }}"
+    state: patched
+    api_version: "{{ cluster_delivery.apiVersion }}"
+    kind: "{{ cluster_delivery.kind }}"
+    namespace: "{{ release_provider_namespace }}"
+    name: "{{ release_provider_name }}"
+    definition:
+      metadata:
+        annotations:
+          reconcile.fluxcd.io/requestedAt: "{{ first_delivery_token }}"
+          reconcile.fluxcd.io/forceAt: "{{ first_delivery_token }}"
+  when: first_delivery_required | bool
+
+- name: Wait for the selected release
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    api_version: "{{ generated_release_kustomization.apiVersion }}"
+    kind: "{{ generated_release_kustomization.kind }}"
+    namespace: "{{ generated_release_kustomization.metadata.namespace }}"
+    name: "{{ generated_release_kustomization.metadata.name }}"
+    wait: true
+    wait_condition:
+      type: Ready
+      status: "True"
+    wait_timeout: 1800

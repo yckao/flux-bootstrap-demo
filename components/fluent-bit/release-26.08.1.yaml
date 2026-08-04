@@ -1,0 +1,37 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: fluent-bit
+  namespace: fluent-bit
+  annotations:
+    demo.example.io/config: release-26.08.1
+spec:
+  interval: 30m
+  timeout: 10m
+  chart:
+    spec:
+      chart: fluent-bit
+      version: 0.57.9
+      sourceRef:
+        kind: HelmRepository
+        name: fluent
+        namespace: flux-system
+  install:
+    remediation:
+      retries: 1
+  upgrade:
+    remediation:
+      retries: 1
+  values:
+    tolerations:
+      - operator: Exists
+    config:
+      filters: |
+        [FILTER]
+            Name record_modifier
+            Match *
+            Record gitops_release 26.08.1
+      outputs: |
+        [OUTPUT]
+            Name stdout
+            Match *

@@ -1,0 +1,28 @@
+upstream:
+  nameOverride: node-problem-detector
+  fullnameOverride: node-problem-detector
+  image:
+    repository: registry.k8s.io/node-problem-detector/node-problem-detector
+    tag: v1.35.1
+    pullPolicy: IfNotPresent
+  nodeSelector:
+    kubernetes.io/os: linux
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: platform.example.io/npd-rollout-blocked
+                operator: DoesNotExist
+  updateStrategy: RollingUpdate
+  maxUnavailable: 1
+  resources:
+    requests:
+      cpu: 10m
+      memory: 80Mi
+    limits:
+      memory: 200Mi
+
+rollout:
+  perNodeTimeoutSeconds: 120
+  maxConsecutivePodFailures: 1

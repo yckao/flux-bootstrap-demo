@@ -1,0 +1,18 @@
+apiVersion: v2
+name: node-problem-detector-staged
+description: node-problem-detector with serial first-install hooks
+type: application
+version: 2.4.1-r1
+appVersion: v1.35.1
+home: https://github.com/kubernetes/node-problem-detector
+sources:
+  - https://github.com/kubernetes/node-problem-detector
+  - https://github.com/deliveryhero/helm-charts/tree/master/stable/node-problem-detector
+annotations:
+  platform.example.io/upstream-chart: node-problem-detector@2.4.1
+  platform.example.io/upstream-repository: oci://ghcr.io/deliveryhero/helm-charts
+dependencies:
+  - name: node-problem-detector
+    alias: upstream
+    version: 2.4.1
+    repository: oci://ghcr.io/deliveryhero/helm-charts

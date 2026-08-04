@@ -1,0 +1,9 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../components/prerequisites.yaml
+  - ../../components/cert-manager/default-26.08.0.yaml
+  - ../../components/fluent-bit/stdout-26.08.0.yaml
+  - ../../components/node-exporter/default-26.08.0.yaml
+  - ../../components/node-problem-detector/demo-26.08.0.yaml
+  - ../../components/prometheus/demo-26.08.0.yaml

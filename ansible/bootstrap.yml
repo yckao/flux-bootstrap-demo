@@ -1,0 +1,12 @@
+---
+- name: Bootstrap Flux
+  hosts: localhost
+  gather_facts: false
+  vars:
+    cluster_name: "{{ lookup('env', 'CLUSTER_NAME') | default('local', true) }}"
+    kubeconfig: "{{ lookup('env', 'KUBECONFIG') }}"
+    github_app_id: "{{ lookup('env', 'FLUX_GITHUB_APP_ID') }}"
+    github_app_installation_id: "{{ lookup('env', 'FLUX_GITHUB_APP_INSTALLATION_ID') }}"
+    github_app_private_key: "{{ lookup('env', 'FLUX_GITHUB_APP_PRIVATE_KEY') }}"
+  roles:
+    - flux

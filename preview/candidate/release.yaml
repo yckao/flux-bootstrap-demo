@@ -1,0 +1,14 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: preview-candidate
+  namespace: flux-system
+spec:
+  interval: 1h
+  # Point this at a new release before assigning that release to a cluster.
+  path: ./releases/management-26.08.3
+  sourceRef:
+    kind: GitRepository
+    name: cluster-release
+  prune: true
+  wait: true

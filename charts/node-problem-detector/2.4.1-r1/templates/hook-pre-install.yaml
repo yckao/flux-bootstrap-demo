@@ -1,0 +1,38 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "npd-wrapper.fullname" . }}-gate
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "npd-wrapper.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: node-problem-detector-rollout
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "npd-wrapper.fullname" . }}-bootstrap
+      nodeSelector:
+        kubernetes.io/os: linux
+      containers:
+        - name: gate-nodes
+          image: {{ include "npd-wrapper.runnerImage" . | quote }}
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              GATE_KEY='{{ include "npd-wrapper.gateKey" . }}'
+
+              if ! kubectl label nodes --all "${GATE_KEY}=true" --overwrite; then
+                echo "failed to gate every node; removing any labels applied by this attempt" >&2
+                kubectl label nodes --all "${GATE_KEY}-" || true
+                exit 1
+              fi

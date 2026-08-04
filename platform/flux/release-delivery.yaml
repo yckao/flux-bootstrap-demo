@@ -1,0 +1,40 @@
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSet
+metadata:
+  name: release-delivery
+  namespace: flux-system
+spec:
+  inputsFrom:
+    - apiVersion: fluxcd.controlplane.io/v1
+      kind: ResourceSetInputProvider
+      name: release-window
+  resources:
+    - apiVersion: source.toolkit.fluxcd.io/v1
+      kind: GitRepository
+      metadata:
+        name: cluster-release
+        namespace: flux-system
+      spec:
+        interval: 1h
+        url: << inputs.repoURL | quote >>
+        ref:
+          # The SHA is exported by the scheduled provider. It is runtime state,
+          # not a SHA maintained by people in this repository.
+          commit: << inputs.sha | quote >>
+        secretRef:
+          name: gh-app-auth
+    - apiVersion: kustomize.toolkit.fluxcd.io/v1
+      kind: Kustomization
+      metadata:
+        name: cluster-release
+        namespace: flux-system
+      spec:
+        interval: 30m
+        path: << inputs.releasePath | quote >>
+        sourceRef:
+          kind: GitRepository
+          name: cluster-release
+        prune: true
+        wait: true
+        timeout: 30m
+        deletionPolicy: WaitForTermination

@@ -1,0 +1,5 @@
+.DS_Store
+.venv/
+*.retry
+charts/**/Chart.lock
+charts/**/charts/

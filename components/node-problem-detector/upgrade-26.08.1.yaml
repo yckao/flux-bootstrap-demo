@@ -1,0 +1,34 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: node-problem-detector
+  namespace: node-problem-detector
+  annotations:
+    demo.example.io/config: upgrade-26.08.1
+spec:
+  interval: 30m
+  timeout: 30m
+  chart:
+    spec:
+      chart: ./charts/node-problem-detector/2.4.1-r1
+      sourceRef:
+        kind: GitRepository
+        name: cluster-release
+        namespace: flux-system
+  install:
+    remediation:
+      retries: 3
+      remediateLastFailure: true
+  upgrade:
+    remediation:
+      retries: 3
+      remediateLastFailure: true
+  values:
+    upstream:
+      resources:
+        requests:
+          cpu: 20m
+          memory: 80Mi
+    rollout:
+      perNodeTimeoutSeconds: 120
+      maxConsecutivePodFailures: 1

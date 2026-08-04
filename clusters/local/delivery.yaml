@@ -1,0 +1,21 @@
+apiVersion: fluxcd.controlplane.io/v1
+kind: ResourceSetInputProvider
+metadata:
+  name: release-window
+  namespace: flux-system
+  annotations:
+    fluxcd.controlplane.io/reconcileEvery: 10m
+spec:
+  type: GitHubBranch
+  url: https://github.com/yckao/flux-bootstrap-demo
+  secretRef:
+    name: gh-app-auth
+  filter:
+    includeBranch: ^main$
+  schedule:
+    - cron: "0 10 * * 1-5"
+      timeZone: Asia/Taipei
+      window: 2h
+  defaultValues:
+    repoURL: https://github.com/yckao/flux-bootstrap-demo
+    releasePath: ./releases/management-26.08.0
