@@ -47,6 +47,10 @@ changes chart `4.55.0 → 4.56.1` while memory remains `32Mi`; `.1 → .3`
 keeps chart `4.56.1` and changes memory `32Mi → 48Mi`. Release `.2` remains
 the independent component-removal branch.
 
+Bootstrap accepts either a GitHub App credential or a token-based basic-auth
+credential. Both use the same manifest-derived Secret name and remain outside
+Git.
+
 ## Node-by-node DaemonSet installation
 
 The NPD wrapper uses Delivery Hero's upstream chart as a remote dependency.

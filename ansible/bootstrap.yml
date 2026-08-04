@@ -8,5 +8,6 @@
     github_app_id: "{{ lookup('env', 'FLUX_GITHUB_APP_ID') }}"
     github_app_installation_id: "{{ lookup('env', 'FLUX_GITHUB_APP_INSTALLATION_ID') }}"
     github_app_private_key: "{{ lookup('env', 'FLUX_GITHUB_APP_PRIVATE_KEY') }}"
+    github_token: "{{ lookup('env', 'FLUX_GITHUB_TOKEN') }}"
   roles:
     - flux

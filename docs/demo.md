@@ -12,9 +12,7 @@ pre-install command labels the complete Node set.
 ```sh
 export KUBECONFIG=/path/to/demo.kubeconfig
 export CLUSTER_NAME=local
-export FLUX_GITHUB_APP_ID=...
-export FLUX_GITHUB_APP_INSTALLATION_ID=...
-export FLUX_GITHUB_APP_PRIVATE_KEY="$(< /secure/path/github-app.pem)"
+export FLUX_GITHUB_TOKEN="$(gh auth token)" # or set the GitHub App variables
 
 cd ansible
 python3 -m venv .venv

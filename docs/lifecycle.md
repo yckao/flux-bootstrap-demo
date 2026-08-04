@@ -7,8 +7,10 @@ platform and cluster manifests are its source of truth: the role reads the
 operator chart coordinates, Helm release identity, FluxInstance identity,
 credential name, and delivery object names from those files.
 
-On the first run Ansible installs Flux Operator, creates the GitHub App Secret,
-and applies the cluster's exact FluxInstance. The Git-managed HelmRelease uses
+On the first run Ansible installs Flux Operator, creates the Git credential
+Secret, and applies the cluster's exact FluxInstance. The credential may use a
+GitHub App or token-based basic auth and is never stored in Git. The
+Git-managed HelmRelease uses
 the same Helm identity and adopts the operator release. If the generated release
 Kustomization does not yet exist, Ansible forces the scheduled provider once.
 
