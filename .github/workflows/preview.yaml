@@ -178,11 +178,14 @@ jobs:
           done
 
       - name: Validate Flux resources
-        run: flate test all --path .flate/head --restrict-egress
+        run: |
+          unset FLATE_BASE
+          flate test all --path .flate/head --restrict-egress
 
       - name: Render the pull-request diff
         run: |
           set -o pipefail
+          unset FLATE_BASE
           flate diff all \
             --path .flate/head \
             --path-orig .flate/base \
