@@ -148,12 +148,12 @@ jobs:
         uses: mikefarah/yq@v4.53.2
         with:
           cmd: |
-            yq -i '.spec.path = "./.source/" + load("clusters/local/delivery.yaml").spec.defaultValues.releasePath' preview/local/release.yaml
-            yq -i '.spec.path = "./.source/" + load("clusters/edge/delivery.yaml").spec.defaultValues.releasePath' preview/edge/release.yaml
-            yq -i '.spec.path = "./.source/" + .spec.path' preview/candidate/release.yaml
-            yq -i '.spec.path = "./.source/" + load("preview-base/clusters/local/delivery.yaml").spec.defaultValues.releasePath' preview-base/preview/local/release.yaml
-            yq -i '.spec.path = "./.source/" + load("preview-base/clusters/edge/delivery.yaml").spec.defaultValues.releasePath' preview-base/preview/edge/release.yaml
-            yq -i '.spec.path = "./.source/" + .spec.path' preview-base/preview/candidate/release.yaml
+            yq -i '.spec.path = "./.source/" + (load("clusters/local/delivery.yaml").spec.defaultValues.releasePath | sub("^\\./"; ""))' preview/local/release.yaml
+            yq -i '.spec.path = "./.source/" + (load("clusters/edge/delivery.yaml").spec.defaultValues.releasePath | sub("^\\./"; ""))' preview/edge/release.yaml
+            yq -i '.spec.path = "./.source/" + (.spec.path | sub("^\\./"; ""))' preview/candidate/release.yaml
+            yq -i '.spec.path = "./.source/" + (load("preview-base/clusters/local/delivery.yaml").spec.defaultValues.releasePath | sub("^\\./"; ""))' preview-base/preview/local/release.yaml
+            yq -i '.spec.path = "./.source/" + (load("preview-base/clusters/edge/delivery.yaml").spec.defaultValues.releasePath | sub("^\\./"; ""))' preview-base/preview/edge/release.yaml
+            yq -i '.spec.path = "./.source/" + (.spec.path | sub("^\\./"; ""))' preview-base/preview/candidate/release.yaml
 
       - name: Prepare isolated preview roots
         env:
