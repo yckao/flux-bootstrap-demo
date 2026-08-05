@@ -32,9 +32,10 @@ demo cluster as a safety check. `--skip-preview` is available only for an outage
 of GitHub Actions; normally every Day-2 change temporarily suspends delivery
 and waits for the existing Flate workflow.
 
-If a Day-2 script is interrupted while preview is running, delivery stays
-suspended on purpose. Fix the problem and rerun the same numbered stage; it
-will reuse the commit, wait for preview, and resume delivery.
+If a Day-2 script is interrupted while preview is running, the root
+Kustomization and scheduled delivery stay suspended on purpose. Fix the problem
+and rerun the same numbered stage; it will reuse the commit, wait for preview,
+and resume both reconciliation paths.
 
 No script prints a token or reads a Kubernetes Secret. The local demo uses the
 token already in `FLUX_GITHUB_TOKEN`, or a process-only `gh auth token`

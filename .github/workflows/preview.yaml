@@ -133,6 +133,9 @@ jobs:
             echo 'presenter scripts must not print or inspect credentials' >&2
             exit 1
           fi
+          grep -Fq 'suspend_root' demo/_lib.sh
+          grep -Fq '{"spec":{"suspend":true}}' demo/_lib.sh
+          grep -Fq '{"spec":{"suspend":false}}' demo/_lib.sh
 
   flate:
     name: Flate (${{ matrix.target }})
