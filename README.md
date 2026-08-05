@@ -77,9 +77,9 @@ and hook contracts without rendering its own preview.
 ```sh
 preview_root="$(mktemp -d)"
 cp preview/local/release.yaml "$preview_root/release.yaml"
-yq -i '.spec.path = "./.source/" + .spec.path' "$preview_root/release.yaml"
-mkdir "$preview_root/.source"
-cp -R components releases "$preview_root/.source/"
+yq -i '.spec.path = "./source/" + (.spec.path | sub("^\\./"; ""))' "$preview_root/release.yaml"
+mkdir "$preview_root/source"
+cp -R components releases "$preview_root/source/"
 cp -R charts "$preview_root/"
 helm dependency build "$preview_root/charts/node-problem-detector/2.4.1-r2"
 flate test all --path "$preview_root" --restrict-egress
