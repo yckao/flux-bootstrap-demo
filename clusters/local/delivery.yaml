@@ -11,7 +11,7 @@ spec:
   secretRef:
     name: gh-app-auth
   filter:
-    includeBranch: ^main$
+    includeBranch: ^codex/demo-20260805-034202$
   schedule:
     - cron: "0 10 * * 1-5"
       timeZone: Asia/Taipei
