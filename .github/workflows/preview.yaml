@@ -6,6 +6,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   contracts:
     name: Repository contracts
@@ -183,6 +187,13 @@ jobs:
           cp -R charts "$PREVIEW_ROOT/head/"
           cp -R preview-base/charts "$PREVIEW_ROOT/base/"
 
+      - name: Initialize the preview artifact
+        env:
+          PREVIEW_TARGET: ${{ matrix.target }}
+        run: |
+          printf 'The %s preview did not reach the render step. Inspect the workflow logs.\n' \
+            "$PREVIEW_TARGET" > "$PREVIEW_ROOT/preview.txt"
+
       - name: Build Helm dependencies
         run: |
           for chart in "$PREVIEW_ROOT"/head/charts/node-problem-detector/*; do
@@ -198,12 +209,150 @@ jobs:
           flate test all --path "$PREVIEW_ROOT/head" --cache-dir "$PREVIEW_ROOT/cache" --restrict-egress
 
       - name: Render the pull-request diff
+        env:
+          PREVIEW_TARGET: ${{ matrix.target }}
         run: |
-          set -o pipefail
+          set -euo pipefail
           unset FLATE_BASE
+          report="$PREVIEW_ROOT/preview.txt"
+          : > "$report"
+
+          set +e
           flate diff all \
             --path "$PREVIEW_ROOT/head" \
             --path-orig "$PREVIEW_ROOT/base" \
             --cache-dir "$PREVIEW_ROOT/cache" \
             --restrict-egress \
-            -o github | tee -a "$GITHUB_STEP_SUMMARY"
+            -o github | tee "$report"
+          status=$?
+          set -e
+
+          {
+            printf '## Flate preview: `%s`\n\n' "$PREVIEW_TARGET"
+            LC_ALL=C awk -v limit=50000 '
+              {
+                line = $0
+                if (length(line) > 1000) {
+                  line = substr(line, 1, 1000) " ..."
+                }
+                if (used + length(line) + 5 > limit) {
+                  print "    ... preview truncated; download the complete artifact ..."
+                  exit
+                }
+                print "    " line
+                used += length(line) + 5
+              }
+            ' "$report" | iconv -c -f UTF-8 -t UTF-8
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+      - name: Upload the complete preview
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flate-preview-${{ matrix.target }}
+          path: ${{ env.PREVIEW_ROOT }}/preview.txt
+          if-no-files-found: warn
+          retention-days: 5
+
+  preview-comment:
+    name: Publish PR preview
+    needs: flate
+    if: >-
+      always() &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      pull-requests: write
+    steps:
+      - name: Download Flate previews
+        id: download
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: flate-preview-*
+          path: ${{ runner.temp }}/flate-previews
+
+      - name: Prepare the bounded PR comment
+        id: prepare
+        env:
+          DOWNLOAD_OUTCOME: ${{ steps.download.outcome }}
+          FLATE_RESULT: ${{ needs.flate.result }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          comment="$RUNNER_TEMP/flate-preview-comment.md"
+          previews="$RUNNER_TEMP/flate-previews"
+          degraded=0
+          publish_error=0
+
+          if [ "$DOWNLOAD_OUTCOME" != success ]; then
+            degraded=1
+          fi
+          for target in local edge candidate; do
+            if [ ! -f "$previews/flate-preview-$target/preview.txt" ]; then
+              degraded=1
+            fi
+          done
+          if [ "$FLATE_RESULT" = success ] && [ "$degraded" = 1 ]; then
+            publish_error=1
+          fi
+
+          {
+            printf '## Flate GitOps preview\n\n'
+            if [ "$FLATE_RESULT" = success ] && [ "$degraded" = 0 ]; then
+              printf ':white_check_mark: All preview targets rendered successfully.\n\n'
+            else
+              printf ':x: The preview failed or its output is incomplete. See the workflow run for details.\n\n'
+            fi
+            printf '**Commit:** `%s`\n\n' "$HEAD_SHA"
+
+            for target in local edge candidate; do
+              report="$previews/flate-preview-$target/preview.txt"
+              printf '<details><summary><strong>%s</strong></summary>\n\n' "$target"
+              if [ -f "$report" ]; then
+                LC_ALL=C awk -v limit=14000 '
+                  {
+                    line = $0
+                    if (length(line) > 500) {
+                      line = substr(line, 1, 500) " ..."
+                    }
+                    if (used + length(line) + 5 > limit) {
+                      print "    ... preview truncated; download the complete artifact ..."
+                      exit
+                    }
+                    print "    " line
+                    used += length(line) + 5
+                  }
+                ' "$report" | iconv -c -f UTF-8 -t UTF-8
+              else
+                printf '    Preview output unavailable; inspect the workflow run.\n'
+              fi
+              printf '\n</details>\n\n'
+            done
+
+            printf '[Full logs and downloadable preview artifacts](%s)\n' "$RUN_URL"
+          } > "$comment"
+
+          comment_bytes="$(wc -c < "$comment" | tr -d ' ')"
+          if [ "$comment_bytes" -ge 60000 ]; then
+            printf 'PR comment is unexpectedly large: %s bytes\n' "$comment_bytes" >&2
+            exit 1
+          fi
+          printf 'publish_error=%s\n' "$publish_error" >> "$GITHUB_OUTPUT"
+
+      - name: Update the pull-request preview
+        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
+        with:
+          header: flate-preview
+          path: ${{ runner.temp }}/flate-preview-comment.md
+          skip_unchanged: true
+
+      - name: Require complete preview artifacts
+        if: steps.prepare.outputs.publish_error == '1'
+        run: |
+          echo 'Flate passed, but one or more preview artifacts could not be published.' >&2
+          exit 1

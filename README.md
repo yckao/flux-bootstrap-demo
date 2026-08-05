@@ -93,8 +93,11 @@ Only install uses the hooks. Day-2 changes use the DaemonSet's native
 Pull requests use [Flate](https://github.com/home-operations/flate) directly;
 there is no repository-specific preview renderer. CI temporarily resolves the
 NPD chart dependency, validates each preview target, and renders the base-to-head
-diff into the job summary. A small separate job checks the flat-path, snapshot,
-and hook contracts without rendering its own preview.
+diff. The complete output remains in the job summaries and downloadable
+artifacts, while a bounded sticky comment keeps the latest result visible in the
+pull-request Conversation. Fork pull requests stay read-only and use the
+summaries and artifacts only. A small separate job checks the flat-path,
+snapshot, and hook contracts without rendering its own preview.
 
 ```sh
 preview_root="$(mktemp -d)"

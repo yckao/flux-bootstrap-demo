@@ -45,7 +45,8 @@ multi-component release is not transactional.
 
 Pull requests are rendered by Flate through `preview/`. CI resolves the remote
 NPD dependency temporarily, reads the base and head cluster pointers, and shows
-the resulting object diff without Kubernetes credentials.
+the resulting object diff in a sticky pull-request comment, job summary, and
+downloadable artifact without Kubernetes credentials.
 
 The focused Day-2 test uses node-exporter:
 
