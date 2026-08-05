@@ -120,6 +120,8 @@ jobs:
   flate:
     name: Flate (${{ matrix.target }})
     runs-on: ubuntu-latest
+    env:
+      PREVIEW_ROOT: ${{ runner.temp }}/flate-${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:
@@ -142,52 +144,53 @@ jobs:
       - name: Install flate
         uses: home-operations/flate/action@v0.4.12
         with:
-          cache: true
+          cache: false
 
       - name: Select current cluster releases
         uses: mikefarah/yq@v4.53.2
         with:
           cmd: |
-            yq -i '.spec.path = "./.source/" + (load("clusters/local/delivery.yaml").spec.defaultValues.releasePath | sub("^\\./"; ""))' preview/local/release.yaml
-            yq -i '.spec.path = "./.source/" + (load("clusters/edge/delivery.yaml").spec.defaultValues.releasePath | sub("^\\./"; ""))' preview/edge/release.yaml
-            yq -i '.spec.path = "./.source/" + (.spec.path | sub("^\\./"; ""))' preview/candidate/release.yaml
-            yq -i '.spec.path = "./.source/" + (load("preview-base/clusters/local/delivery.yaml").spec.defaultValues.releasePath | sub("^\\./"; ""))' preview-base/preview/local/release.yaml
-            yq -i '.spec.path = "./.source/" + (load("preview-base/clusters/edge/delivery.yaml").spec.defaultValues.releasePath | sub("^\\./"; ""))' preview-base/preview/edge/release.yaml
-            yq -i '.spec.path = "./.source/" + (.spec.path | sub("^\\./"; ""))' preview-base/preview/candidate/release.yaml
+            yq -i '.spec.path = "./source/" + (load("clusters/local/delivery.yaml").spec.defaultValues.releasePath | sub("^\\./"; ""))' preview/local/release.yaml
+            yq -i '.spec.path = "./source/" + (load("clusters/edge/delivery.yaml").spec.defaultValues.releasePath | sub("^\\./"; ""))' preview/edge/release.yaml
+            yq -i '.spec.path = "./source/" + (.spec.path | sub("^\\./"; ""))' preview/candidate/release.yaml
+            yq -i '.spec.path = "./source/" + (load("preview-base/clusters/local/delivery.yaml").spec.defaultValues.releasePath | sub("^\\./"; ""))' preview-base/preview/local/release.yaml
+            yq -i '.spec.path = "./source/" + (load("preview-base/clusters/edge/delivery.yaml").spec.defaultValues.releasePath | sub("^\\./"; ""))' preview-base/preview/edge/release.yaml
+            yq -i '.spec.path = "./source/" + (.spec.path | sub("^\\./"; ""))' preview-base/preview/candidate/release.yaml
 
       - name: Prepare isolated preview roots
         env:
           PREVIEW_TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          mkdir -p .flate/head/.source .flate/base/.source
-          cp "preview/${PREVIEW_TARGET}/release.yaml" .flate/head/release.yaml
-          cp "preview-base/preview/${PREVIEW_TARGET}/release.yaml" .flate/base/release.yaml
-          cp -R components releases .flate/head/.source/
-          cp -R preview-base/components preview-base/releases .flate/base/.source/
-          cp -R charts .flate/head/
-          cp -R preview-base/charts .flate/base/
+          mkdir -p "$PREVIEW_ROOT/head/source" "$PREVIEW_ROOT/base/source"
+          cp "preview/${PREVIEW_TARGET}/release.yaml" "$PREVIEW_ROOT/head/release.yaml"
+          cp "preview-base/preview/${PREVIEW_TARGET}/release.yaml" "$PREVIEW_ROOT/base/release.yaml"
+          cp -R components releases "$PREVIEW_ROOT/head/source/"
+          cp -R preview-base/components preview-base/releases "$PREVIEW_ROOT/base/source/"
+          cp -R charts "$PREVIEW_ROOT/head/"
+          cp -R preview-base/charts "$PREVIEW_ROOT/base/"
 
       - name: Build Helm dependencies
         run: |
-          for chart in .flate/head/charts/node-problem-detector/*; do
+          for chart in "$PREVIEW_ROOT"/head/charts/node-problem-detector/*; do
             helm dependency build "$chart"
           done
-          for chart in .flate/base/charts/node-problem-detector/*; do
+          for chart in "$PREVIEW_ROOT"/base/charts/node-problem-detector/*; do
             helm dependency build "$chart"
           done
 
       - name: Validate Flux resources
         run: |
           unset FLATE_BASE
-          flate test all --path .flate/head --restrict-egress
+          flate test all --path "$PREVIEW_ROOT/head" --cache-dir "$PREVIEW_ROOT/cache" --restrict-egress
 
       - name: Render the pull-request diff
         run: |
           set -o pipefail
           unset FLATE_BASE
           flate diff all \
-            --path .flate/head \
-            --path-orig .flate/base \
+            --path "$PREVIEW_ROOT/head" \
+            --path-orig "$PREVIEW_ROOT/base" \
+            --cache-dir "$PREVIEW_ROOT/cache" \
             --restrict-egress \
             -o github | tee -a "$GITHUB_STEP_SUMMARY"
