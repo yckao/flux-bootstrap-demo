@@ -21,13 +21,18 @@
       Set KUBECONFIG and choose a cluster that has flux-instance.yaml and
       delivery.yaml. The platform Flux manifests must also be present.
 
-- name: Check protected GitHub App inputs
+- name: Check protected Git authentication inputs
   ansible.builtin.assert:
     that:
-      - github_app_id | length > 0
-      - github_app_installation_id | length > 0
-      - github_app_private_key is search('BEGIN .*PRIVATE KEY')
-    fail_msg: Set the three FLUX_GITHUB_APP_* variables.
+      - >-
+        github_token | length > 0
+        or (
+          github_app_id | length > 0
+          and github_app_installation_id | length > 0
+          and github_app_private_key is search('BEGIN .*PRIVATE KEY')
+        )
+    fail_msg: >-
+      Set FLUX_GITHUB_TOKEN, or set all three FLUX_GITHUB_APP_* variables.
   no_log: true
 
 - name: Read the canonical Flux manifests
@@ -154,18 +159,25 @@
   changed_when: false
 
 - name: Install Flux Operator once from the canonical HelmRelease values
-  kubernetes.core.helm:
-    kubeconfig: "{{ kubeconfig }}"
-    name: "{{ flux_operator_release_name }}"
-    chart_ref: "{{ flux_operator_chart_url }}"
-    chart_version: "{{ flux_operator_chart_version }}"
-    release_namespace: "{{ flux_operator_release_namespace }}"
-    release_values: "{{ flux_operator_values }}"
-    state: present
-    wait: true
+  ansible.builtin.command:
+    argv:
+      - helm
+      - install
+      - "{{ flux_operator_release_name }}"
+      - "{{ flux_operator_chart_url }}"
+      - --version
+      - "{{ flux_operator_chart_version }}"
+      - --namespace
+      - "{{ flux_operator_release_namespace }}"
+      - --values
+      - "-"
+      - --wait
+    stdin: "{{ flux_operator_values | to_nice_yaml }}"
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
   when: operator_status.rc != 0
 
-- name: Create or rotate the GitHub App credential
+- name: Create or rotate the Git credential
   kubernetes.core.k8s:
     kubeconfig: "{{ kubeconfig }}"
     state: present
@@ -177,10 +189,16 @@
         name: "{{ flux_credential_name }}"
         namespace: "{{ flux_namespace }}"
       type: Opaque
-      stringData:
-        githubAppID: "{{ github_app_id }}"
-        githubAppInstallationID: "{{ github_app_installation_id }}"
-        githubAppPrivateKey: "{{ github_app_private_key }}"
+      stringData: >-
+        {{
+          {'username': 'git', 'password': github_token}
+          if github_token | length > 0
+          else {
+            'githubAppID': github_app_id,
+            'githubAppInstallationID': github_app_installation_id,
+            'githubAppPrivateKey': github_app_private_key
+          }
+        }}
   no_log: true
 
 - name: Check for an existing FluxInstance

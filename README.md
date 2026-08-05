@@ -19,8 +19,30 @@ components/<name>/               complete HelmRelease snapshots
 releases/<type>-<version>/       one Kustomization per release
 clusters/<name>/                 flat per-cluster configuration
 preview/                         isolated Flate targets for pull requests
+demo/                            numbered presenter scripts
 docs/                            demo and lifecycle notes
 ```
+
+## Presenter scripts
+
+The `demo/` directory is a cue card you can execute. It prepares a disposable
+`codex/demo-*` branch and draft PR, waits for the existing Flate workflow, runs
+the token-safe Ansible bootstrap, promotes the release pointer, forces the
+scheduled window for the demonstration, and verifies each result.
+
+```sh
+./demo/00-prepare.sh
+./demo/10-bootstrap.sh
+./demo/10-bootstrap.sh
+./demo/20-day2-version.sh
+./demo/30-day2-config.sh
+```
+
+Use `./demo/90-status.sh --watch` in a second terminal. Component removal is an
+alternative final branch from `.1`, exposed as
+`./demo/30-day2-remove-instead.sh`; it is intentionally not allowed after the
+`.3` configuration update. The scripts never display credentials or read a
+Kubernetes Secret.
 
 ## Component snapshots and releases
 
@@ -47,6 +69,10 @@ changes chart `4.55.0 → 4.56.1` while memory remains `32Mi`; `.1 → .3`
 keeps chart `4.56.1` and changes memory `32Mi → 48Mi`. Release `.2` remains
 the independent component-removal branch.
 
+Bootstrap accepts either a GitHub App credential or a token-based basic-auth
+credential. Both use the same manifest-derived Secret name and remain outside
+Git.
+
 ## Node-by-node DaemonSet installation
 
 The NPD wrapper uses Delivery Hero's upstream chart as a remote dependency.
@@ -67,17 +93,20 @@ Only install uses the hooks. Day-2 changes use the DaemonSet's native
 Pull requests use [Flate](https://github.com/home-operations/flate) directly;
 there is no repository-specific preview renderer. CI temporarily resolves the
 NPD chart dependency, validates each preview target, and renders the base-to-head
-diff into the job summary. A small separate job checks the flat-path, snapshot,
-and hook contracts without rendering its own preview.
+diff. The complete output remains in the job summaries and downloadable
+artifacts, while a bounded sticky comment keeps the latest result visible in the
+pull-request Conversation. Fork pull requests stay read-only and use the
+summaries and artifacts only. A small separate job checks the flat-path,
+snapshot, and hook contracts without rendering its own preview.
 
 ```sh
 preview_root="$(mktemp -d)"
 cp preview/local/release.yaml "$preview_root/release.yaml"
-yq -i '.spec.path = "./.source/" + .spec.path' "$preview_root/release.yaml"
-mkdir "$preview_root/.source"
-cp -R components releases "$preview_root/.source/"
+yq -i '.spec.path = "./source/" + (.spec.path | sub("^\\./"; ""))' "$preview_root/release.yaml"
+mkdir "$preview_root/source"
+cp -R components releases "$preview_root/source/"
 cp -R charts "$preview_root/"
-helm dependency build "$preview_root/charts/node-problem-detector/2.4.1-r1"
+helm dependency build "$preview_root/charts/node-problem-detector/2.4.1-r2"
 flate test all --path "$preview_root" --restrict-egress
 ```
 
@@ -85,4 +114,5 @@ The `preview/` directory is CI-only and is never reconciled by a cluster.
 `preview/local` and `preview/edge` follow their cluster release pointers, while
 `preview/candidate` can show an unassigned release.
 
-See [the live demo](docs/demo.md) and [the lifecycle notes](docs/lifecycle.md).
+See [the executable cue card](demo/README.md), [the live-demo narration](docs/demo.md),
+and [the lifecycle notes](docs/lifecycle.md).

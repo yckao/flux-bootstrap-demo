@@ -18,7 +18,7 @@ platform.example.io/npd-rollout-blocked
 {{- end -}}
 
 {{- define "npd-wrapper.runnerImage" -}}
-ghcr.io/controlplaneio-fluxcd/flux-operator-cli:v0.57.0
+docker.io/alpine/k8s:1.35.1
 {{- end -}}
 
 {{- define "npd-wrapper.validate" -}}
