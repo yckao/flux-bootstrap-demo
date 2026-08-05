@@ -121,7 +121,7 @@ jobs:
     name: Flate (${{ matrix.target }})
     runs-on: ubuntu-latest
     env:
-      PREVIEW_ROOT: ${{ runner.temp }}/flate-${{ matrix.target }}
+      PREVIEW_ROOT: /tmp/flate-${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:
