@@ -1,36 +1,37 @@
-# 12-minute live demo
+# Live demo
 
-Use a disposable multi-Node cluster. Configure the repository URLs in
-`clusters/local`, export the GitHub App values, and keep two terminals open.
+Use a fresh disposable multi-Node Kind cluster and keep two terminals open.
 Pause Node autoscaling and joins during the initial NPD install because the
 pre-install hook gates the Node set that exists at that moment.
 The demo assumes Linux Nodes; NPD targets Linux while the deliberately simple
 pre-install command labels the complete Node set.
 
+The numbered scripts provide the commands and safety checks. They show the
+context, branch, and transition before changing anything, and wait for the
+existing Flate PR workflow before delivering a Day-2 change. They never read a
+Kubernetes Secret or print the Git credential.
+
+Creating the base Kind cluster remains outside this repository. Before running
+the scripts, make sure a fresh multi-Node cluster exists and its current context
+is `kind-kind` (or export `DEMO_CONTEXT` once for a differently named Kind
+context). Preparation exits without changing context when this prerequisite is
+not met.
+
 ## Before the meeting
 
 ```sh
-export KUBECONFIG=/path/to/demo.kubeconfig
-export CLUSTER_NAME=local
-export FLUX_GITHUB_TOKEN="$(gh auth token)"
-
-cd ansible
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/ansible-galaxy collection install -r collections.yml
-cd ..
-
-helm dependency build charts/node-problem-detector/2.4.1-r2
-helm lint charts/node-problem-detector/2.4.1-r2
-kustomize build --load-restrictor LoadRestrictionsNone \
-  releases/management-26.08.0 >/dev/null
+git switch main
+git pull --ff-only
+./demo/00-prepare.sh
 ```
 
-Prepare release-pointer changes from `management-26.08.0` to `.1`, then `.3`.
-Show the Flate results produced by `.github/workflows/preview.yaml`; there is no
-custom preview application.
+Preparation builds the chart dependency only in a temporary directory, creates
+the local Ansible environment, creates a disposable `codex/demo-*` branch and
+draft PR, and waits for the Flate preview. Do not merge or delete this branch
+while the demo cluster is using it. If `KUBECONFIG` is unset, the scripts use
+the normal user kubeconfig; its current context must be `kind-kind` by default.
 
-## 0:00–2:00 — repository model
+## Act 1 — repository model
 
 Show these four files:
 
@@ -42,19 +43,16 @@ Show these four files:
 The component filename is its immutable `VARIANT-YY.MM.PATCH` identifier. Chart
 version and values are together; there are no separate version/settings patches.
 
-## 2:00–7:00 — Day 1 and serial DaemonSet install
+## Act 2 — Day 1 and serial DaemonSet install
 
 ```sh
-cd ansible
-.venv/bin/ansible-playbook bootstrap.yml
-cd ..
+./demo/10-bootstrap.sh
 ```
 
 Keep this visible in the second terminal:
 
 ```sh
-watch -n 2 'kubectl get nodes -L platform.example.io/npd-rollout-blocked; \
-kubectl -n node-problem-detector get jobs,daemonsets,pods -o wide'
+./demo/90-status.sh --watch
 ```
 
 Narrate the sequence:
@@ -73,25 +71,18 @@ normal chart resources. The normal RBAC remains part of the same Helm release
 for post-install; pre-delete recreates the temporary identity so cleanup also
 works after an interrupted installation.
 
-## Promotion command
+Run `./demo/10-bootstrap.sh` once more. It verifies that an existing release is
+not forced again and ends with `IDEMPOTENT RERUN PASS`.
 
-For each next stage, change only `releasePath`, merge after the Flate preview,
-and force the time window for the live demonstration:
+## Act 3 — Day 2 version update
+
+Each Day-2 script temporarily suspends release delivery, changes only
+`releasePath`, pushes the open draft PR, waits for its Flate workflow, resumes
+delivery, and then forces the time window for the live demo. Normal operation
+simply waits for the declared schedule.
 
 ```sh
-flux-operator reconcile rsip release-window -n flux-system --force
-flux get kustomizations -n flux-system --watch
-```
-
-Normal operation omits `--force`; the provider advances during its configured
-window.
-
-## 7:00–9:00 — Day 2 version update
-
-Select:
-
-```yaml
-releasePath: ./releases/management-26.08.1
+./demo/20-day2-version.sh
 ```
 
 The release selects complete upgraded snapshots. For the focused assertion,
@@ -99,36 +90,29 @@ node-exporter changes chart `4.55.0 → 4.56.1` while its memory request stays
 `32Mi`. NPD's wrapper chart version is unchanged, so install hooks do not run
 again; the DaemonSet uses RollingUpdate with `maxUnavailable: 1`.
 
+The script verifies the HelmRelease, the live DaemonSet, NPD readiness, and that
+no rollout gate remains.
+
+## Act 4 — Day 2 config update
+
 ```sh
-flux get helmreleases -A
-kubectl -n monitoring get helmrelease node-exporter \
-  -o jsonpath='{.spec.chart.spec.version}{" "}{.spec.values.resources.requests.memory}{"\n"}'
-kubectl -n node-problem-detector rollout status daemonset/node-problem-detector
-```
-
-## 9:00–11:00 — Day 2 config update
-
-Select:
-
-```yaml
-releasePath: ./releases/management-26.08.3
+./demo/30-day2-config.sh
 ```
 
 This release keeps node-exporter chart `4.56.1` and changes only its memory
 request from `32Mi` to `48Mi`.
 
+The single long-lived draft PR compares its current head with `main`, so its
+Flate output is cumulative from `.0` at this point. The script's runtime checks
+isolate the actual `.1 → .3` transition by verifying that the chart stays at
+`4.56.1` while the live DaemonSet memory becomes `48Mi`.
+
+## Alternative final stage — component removal
+
+Run this after `.1` **instead of** the `.3` configuration stage:
+
 ```sh
-kubectl -n monitoring get helmrelease node-exporter \
-  -o jsonpath='{.spec.chart.spec.version}{" "}{.spec.values.resources.requests.memory}{"\n"}'
-kubectl -n monitoring rollout status daemonset/node-exporter
-```
-
-## 11:00–12:00 — optional component removal
-
-Select:
-
-```yaml
-releasePath: ./releases/management-26.08.2
+./demo/30-day2-remove-instead.sh
 ```
 
 Release `.2` is an alternate successor of `.1`, not the next config stage.
@@ -136,9 +120,7 @@ Fluent Bit and the single NPD HelmRelease disappear. NPD's pre-delete hook
 clears remaining rollout labels while its normal RBAC still exists; Helm then
 removes the DaemonSet and RBAC together.
 
-```sh
-flux get helmreleases -A
-kubectl get nodes -L platform.example.io/npd-rollout-blocked
-```
+The script refuses `.3 → .2`, because that would also hide a node-exporter
+configuration rollback inside the removal demonstration.
 
 Cluster decommissioning is deliberately outside this live demo.

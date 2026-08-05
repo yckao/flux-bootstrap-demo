@@ -19,8 +19,30 @@ components/<name>/               complete HelmRelease snapshots
 releases/<type>-<version>/       one Kustomization per release
 clusters/<name>/                 flat per-cluster configuration
 preview/                         isolated Flate targets for pull requests
+demo/                            numbered presenter scripts
 docs/                            demo and lifecycle notes
 ```
+
+## Presenter scripts
+
+The `demo/` directory is a cue card you can execute. It prepares a disposable
+`codex/demo-*` branch and draft PR, waits for the existing Flate workflow, runs
+the token-safe Ansible bootstrap, promotes the release pointer, forces the
+scheduled window for the demonstration, and verifies each result.
+
+```sh
+./demo/00-prepare.sh
+./demo/10-bootstrap.sh
+./demo/10-bootstrap.sh
+./demo/20-day2-version.sh
+./demo/30-day2-config.sh
+```
+
+Use `./demo/90-status.sh --watch` in a second terminal. Component removal is an
+alternative final branch from `.1`, exposed as
+`./demo/30-day2-remove-instead.sh`; it is intentionally not allowed after the
+`.3` configuration update. The scripts never display credentials or read a
+Kubernetes Secret.
 
 ## Component snapshots and releases
 
@@ -89,4 +111,5 @@ The `preview/` directory is CI-only and is never reconciled by a cluster.
 `preview/local` and `preview/edge` follow their cluster release pointers, while
 `preview/candidate` can show an unassigned release.
 
-See [the live demo](docs/demo.md) and [the lifecycle notes](docs/lifecycle.md).
+See [the executable cue card](demo/README.md), [the live-demo narration](docs/demo.md),
+and [the lifecycle notes](docs/lifecycle.md).

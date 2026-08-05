@@ -117,6 +117,19 @@ jobs:
             exit 1
           fi
 
+      - name: Check the presenter scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n demo/*.sh
+          for script in demo/[0-9]*.sh; do
+            test -x "$script"
+          done
+          if grep -E 'kubectl (get|describe) secret|set -x' demo/*.sh; then
+            echo 'presenter scripts must not print or inspect credentials' >&2
+            exit 1
+          fi
+
   flate:
     name: Flate (${{ matrix.target }})
     runs-on: ubuntu-latest
