@@ -19,6 +19,7 @@ DEMO_EDIT_ACTIVE=0
 DEMO_EDIT_BACKUP=""
 DEMO_EDIT_PATH=""
 DEMO_DELIVERY_SUSPENDED=0
+DEMO_ROOT_SUSPENDED=0
 
 FLUX_NAMESPACE=flux-system
 FLUX_INSTANCE=flux
@@ -48,8 +49,9 @@ recover_failed_stage() {
     DEMO_EDIT_ACTIVE=0
     printf 'The uncommitted release-pointer edit was rolled back.\n' >&2
   fi
-  if [ "${DEMO_DELIVERY_SUSPENDED}" = 1 ]; then
-    printf 'Release delivery remains safely suspended. Fix the error and rerun this same stage.\n' >&2
+  if [ "${DEMO_ROOT_SUSPENDED}" = 1 ] || \
+     [ "${DEMO_DELIVERY_SUSPENDED}" = 1 ]; then
+    printf 'Root sync and/or release delivery may remain suspended. Inspect status, fix the error, and rerun this same stage.\n' >&2
   fi
 }
 
@@ -298,6 +300,7 @@ delivery_annotation() {
 }
 
 suspend_delivery() {
+  suspend_root
   kube -n "${FLUX_NAMESPACE}" annotate \
     "resourcesetinputprovider/${RELEASE_PROVIDER}" \
     'fluxcd.controlplane.io/reconcile=disabled' --overwrite >/dev/null
@@ -307,14 +310,44 @@ suspend_delivery() {
     '.metadata.annotations.fluxcd\.controlplane\.io/reconcile' 'disabled'
 }
 
+suspend_root() {
+  kube -n "${FLUX_NAMESPACE}" patch "kustomization/${ROOT_SYNC}" \
+    --type=merge --patch '{"spec":{"suspend":true}}' >/dev/null
+  DEMO_ROOT_SUSPENDED=1
+  wait_jsonpath 'root reconciliation suspended for preview' "${FLUX_NAMESPACE}" \
+    "kustomization/${ROOT_SYNC}" '.spec.suspend' 'true'
+}
+
+resume_root() {
+  kube -n "${FLUX_NAMESPACE}" patch "kustomization/${ROOT_SYNC}" \
+    --type=merge --patch '{"spec":{"suspend":false}}' >/dev/null
+  wait_jsonpath 'root reconciliation resumed after preview' "${FLUX_NAMESPACE}" \
+    "kustomization/${ROOT_SYNC}" '.spec.suspend' 'false'
+  DEMO_ROOT_SUSPENDED=0
+}
+
 resume_delivery() {
   kube -n "${FLUX_NAMESPACE}" annotate \
     "resourcesetinputprovider/${RELEASE_PROVIDER}" \
     'fluxcd.controlplane.io/reconcile=enabled' --overwrite >/dev/null
-  DEMO_DELIVERY_SUSPENDED=0
   wait_jsonpath 'release delivery resumed after preview' "${FLUX_NAMESPACE}" \
     "resourcesetinputprovider/${RELEASE_PROVIDER}" \
     '.metadata.annotations.fluxcd\.controlplane\.io/reconcile' 'enabled'
+  DEMO_DELIVERY_SUSPENDED=0
+}
+
+assert_preview_suspended() {
+  if [ "${DEMO_ROOT_SUSPENDED}" = 1 ] && \
+     [ "$(json_value "${FLUX_NAMESPACE}" \
+       "kustomization/${ROOT_SYNC}" '.spec.suspend')" != true ]; then
+    DEMO_ROOT_SUSPENDED=0
+    die "Root reconciliation resumed before preview completed"
+  fi
+  if [ "${DEMO_DELIVERY_SUSPENDED}" = 1 ] && \
+     [ "$(delivery_annotation)" != disabled ]; then
+    DEMO_DELIVERY_SUSPENDED=0
+    die "Release delivery suspension was removed before preview completed"
+  fi
 }
 
 wait_for_preview() {
@@ -332,6 +365,7 @@ wait_for_preview() {
   run_id=""
   printf 'Waiting for Flate Preview %.12s' "${sha}"
   while [ -z "${run_id}" ]; do
+    assert_preview_suspended
     run_id="$(gh run list -R "$(repo_slug)" --workflow Preview \
       --branch "${branch}" --commit "${sha}" --event pull_request --limit 1 \
       --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)"
@@ -344,17 +378,14 @@ wait_for_preview() {
   run_url="$(gh run view "${run_id}" -R "$(repo_slug)" --json url --jq .url)"
   printf 'Preview run: %s\nWaiting for completion' "${run_url}"
   while :; do
-    if [ "${DEMO_DELIVERY_SUSPENDED}" = 1 ] && \
-       [ "$(delivery_annotation)" != disabled ]; then
-      DEMO_DELIVERY_SUSPENDED=0
-      die "Release delivery suspension was removed before preview completed"
-    fi
+    assert_preview_suspended
     run_status="$(gh run view "${run_id}" -R "$(repo_slug)" \
       --json status --jq .status)"
     if [ "${run_status}" = completed ]; then
       conclusion="$(gh run view "${run_id}" -R "$(repo_slug)" \
         --json conclusion --jq .conclusion)"
       [ "${conclusion}" = success ] || die "Preview ${conclusion}: ${run_url}"
+      assert_preview_suspended
       printf ' passed\n'
       return 0
     fi
@@ -435,11 +466,13 @@ reconcile_release() {
   target=$2
   token="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
+  assert_preview_suspended
   kube -n "${FLUX_NAMESPACE}" annotate "gitrepository/${ROOT_SYNC}" \
     "reconcile.fluxcd.io/requestedAt=${token}" --overwrite >/dev/null
   wait_contains "root source commit" "${FLUX_NAMESPACE}" \
     "gitrepository/${ROOT_SYNC}" '.status.artifact.revision' "${sha}"
 
+  resume_root
   kube -n "${FLUX_NAMESPACE}" annotate "kustomization/${ROOT_SYNC}" \
     "reconcile.fluxcd.io/requestedAt=${token}" --overwrite >/dev/null
   wait_contains "root applied commit" "${FLUX_NAMESPACE}" \
@@ -512,7 +545,7 @@ promote_release() {
   }
   confirm
 
-  step '1/4' 'Suspend delivery, then commit and push the one-line pointer'
+  step '1/4' 'Suspend root and release delivery, then commit and push the one-line pointer'
   suspend_delivery
   if [ "${current}" != "${target}" ]; then
     begin_delivery_edit

@@ -76,10 +76,11 @@ not forced again and ends with `IDEMPOTENT RERUN PASS`.
 
 ## Act 3 — Day 2 version update
 
-Each Day-2 script temporarily suspends release delivery, changes only
-`releasePath`, pushes the open draft PR, waits for its Flate workflow, resumes
-delivery, and then forces the time window for the live demo. Normal operation
-simply waits for the declared schedule.
+Each Day-2 script temporarily suspends the root Kustomization and release
+delivery, changes only `releasePath`, pushes the open draft PR, waits for its
+Flate workflow, resumes both reconciliation paths, and then forces the time
+window for the live demo. Normal operation simply waits for the declared
+schedule.
 
 ```sh
 ./demo/20-day2-version.sh
