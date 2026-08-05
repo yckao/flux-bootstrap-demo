@@ -18,4 +18,4 @@ spec:
       window: 2h
   defaultValues:
     repoURL: https://github.com/yckao/flux-bootstrap-demo
-    releasePath: ./releases/management-26.08.1
+    releasePath: ./releases/management-26.08.3
